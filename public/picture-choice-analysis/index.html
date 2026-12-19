@@ -75,10 +75,10 @@ a{color:#146c68}.toolbar{flex-wrap:wrap;align-items:center} .toolbar a{margin-le
 </section>
 
 <div class="charts">
-<section class="panel"><h2>反馈正确率 · 8 个 Block</h2>
+<section class="panel"><h2>反馈题作答正确率 · 8 个 Block</h2>
 <div class="legend"><span><i class="dot"></i>G1 冲突组</span><span><i class="dot blue"></i>G2 一致组</span></div>
-<svg id="learning" class="chart" viewBox="0 0 640 225" role="img" aria-label="两组反馈正确率"></svg>
-<p class="note">每阶段各 4 组，虚线处切换阶段。超时计错，探测题不计分。</p></section>
+<svg id="learning" class="chart" viewBox="0 0 640 225" role="img" aria-label="两组反馈题作答正确率"></svg>
+<p class="note">虚线处切换阶段。按真实价值关系计分，阶段一的反转反馈不改变得分。超时计错，探测题不计分。</p></section>
 <section class="panel"><h2>每天完成的会话</h2><svg id="daily" class="chart" viewBox="0 0 560 225" role="img" aria-label="每日完成量"></svg>
 <p class="note">仅统计完成 440 题的新版会话。图表、明细和 CSV 同步筛选。</p></section></div>
 <section class="panel"><h2>关键探测对 · 沿用原选择的比例</h2>
@@ -98,7 +98,7 @@ const date=s=>s?new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai',year:'
 const duration=s=>Number.isFinite(s)?Math.floor(Math.round(s)/60)+'分'+String(Math.round(s)%60).padStart(2,'0')+'秒':'—';
 const mean=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
 const labels=Array.from({length:8},(_,i)=>(i<4?'一':'二')+'-'+(i%4+1));
-const cols=[['code','参与者编号'],['group','组别'],['end','完成时间 ↓'],['duration','时长'],['first','一末两组'],['second','二末两组'],['accuracy','反馈正确率'],['median_rt','反应时'],['timeout','超时'],['include','纳入'],['details','详情']];
+const cols=[['code','参与者编号'],['group','组别'],['end','完成时间 ↓'],['duration','时长'],['first','一末两组'],['second','二末两组'],['accuracy','反馈题作答正确率'],['median_rt','反应时'],['timeout','超时'],['include','纳入'],['details','详情']];
 $('head').innerHTML=cols.map(([k,l])=>`<th>${k==='details'?l:`<button data-sort="${k}">${l}</button>`}</th>`).join('');
 $('head').addEventListener('click',e=>{const k=e.target.dataset.sort;if(!k)return;direction=sortKey===k?-direction:(k==='code'?1:-1);sortKey=k;for(const b of $('head').querySelectorAll('button')){const label=cols.find(c=>c[0]===b.dataset.sort)[1].replace(' ↓','');b.textContent=label+(b.dataset.sort===k?(direction===1?' ↑':' ↓'):'')}render()});
 const groups=()=>['G1','G2'].filter(g=>!$('group').value||$('group').value===g);
@@ -117,7 +117,7 @@ function render(){
   ['完成会话',records.length,groups().map(g=>g+' · '+data.groups[g].records.length).join('　')],
   ['阶段一筛停',total(states,'stage1_failed'),'未完成 '+total(states,'in_progress')+' · 退出 '+total(states,'withdrawn')],
   ['当前筛选',filtered.length,'符合纳入 '+filtered.filter(r=>r.include).length+' 份'],
-  ['阶段一末两组',pct(mean(filtered.map(r=>r.first/45))),'平均反馈正确率 · ≥ 80%'],
+  ['阶段一末两组',pct(mean(filtered.map(r=>r.first/45))),'反馈题平均正确率 · ≥ 80%'],
   ['阶段二末两组',pct(mean(filtered.map(r=>r.second/63))),'全对 '+filtered.filter(r=>r.second===63).length+' 份']];
  $('cards').innerHTML=cards.map(([l,n,s])=>`<div class="card"><span class="label">${l}</span><b class="number">${n}</b><small>${s}</small></div>`).join('');
  $('count').textContent=filtered.length+' / '+records.length+' 份';
@@ -154,7 +154,7 @@ $('rows').onclick=e=>{
  if(!r)return;
  $('detail-title').textContent=r.group+' · '+r.code;
  $('detail-body').innerHTML=`<p>阶段一 ${r.first}/45 · 阶段二 ${r.second}/63 · 遗漏 ${pct(r.timeout/440)} · 失焦 ${r.unfocused} 题</p>
- <div class="table-wrap"><table><thead><tr><th>组</th><th>反馈正确</th><th>正确率</th><th>超时</th><th>AC 选 A</th><th>BD 选 B</th></tr></thead><tbody>${r.blocks.map((b,i)=>`<tr><td>${labels[i]}</td><td>${b.correct}/${b.n}</td><td>${pct(b.accuracy)}</td><td>${b.timeout}</td><td>${b.AC.old}/${b.AC.n}</td><td>${b.BD.old}/${b.BD.n}</td></tr>`).join('')}</tbody></table></div>`;
+ <div class="table-wrap"><table><thead><tr><th>组</th><th>反馈题答对数 / 总数</th><th>正确率</th><th>超时</th><th>AC 选 A</th><th>BD 选 B</th></tr></thead><tbody>${r.blocks.map((b,i)=>`<tr><td>${labels[i]}</td><td>${b.correct}/${b.n}</td><td>${pct(b.accuracy)}</td><td>${b.timeout}</td><td>${b.AC.old}/${b.AC.n}</td><td>${b.BD.old}/${b.BD.n}</td></tr>`).join('')}</tbody></table></div>`;
  $('detail').showModal();
 };
 $('download').onclick=()=>{

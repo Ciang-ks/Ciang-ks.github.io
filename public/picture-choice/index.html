@@ -152,6 +152,39 @@ function orderBlock(pairs, previous) {
   throw Error("无法生成试次顺序");
 }
 
+// Preselect 9 of 45 feedback trials in each half, independent of the answers.
+// Draw at most once per edge per block. Skipping different edges in blocks
+// 1 and 3 gives each edge 3 or 4 reversals across its 18 presentations.
+function stage1Reversals(blocks) {
+  const omitted = shuffle(EDGES.first);
+  const trials = [];
+  let offset = 0;
+  for (const [i,block] of blocks.entries()) {
+    for (const edge of EDGES.first) {
+      if ((i===0 && edge===omitted[0]) || (i===2 && edge===omitted[1])) continue;
+      const candidates = [];
+      block.forEach((pair,j) => {
+        if (pair===edge || pair===edge[1]+edge[0]) candidates.push(offset+j+1);
+      });
+      if (!candidates.length) throw Error("阶段一缺少反馈对");
+      trials.push(candidates[Math.floor(Math.random()*candidates.length)]);
+    }
+    offset += block.length;
+  }
+  return trials.sort((a,b)=>a-b);
+}
+
+function scoreChoice(step, selected, interrupted, design) {
+  if (interrupted) return {correct:null, feedback:null};
+  const correct = step.winner ? Number(selected===step.winner) : null;
+  if (!selected) return {correct, feedback:"timeout"};
+  if (!step.winner) return {correct, feedback:"neutral"};
+  // A saved design is immutable, including one with no scheduled reversals.
+  const reverse = step.stageNo===1 && design.stage1Reversals?.includes(step.main_trial);
+  const shownCorrect = reverse ? !correct : Boolean(correct);
+  return {correct, feedback:shownCorrect ? "correct" : "incorrect"};
+}
+
 function createDesign() {
   const params = new URLSearchParams(location.search);
   const group = params.get("group") || "G1";
@@ -194,6 +227,7 @@ function createDesign() {
     return counts;
   });
   return {group,slot,images,practiceImages,practice,main,pairCounts,
+    stage1Reversals:stage1Reversals(main.slice(0,4)),
     exposure: Array.from({length:3}, () => shuffle([...roles])).flat()};
 }
 
@@ -552,8 +586,7 @@ async function choice(step) {
   const offset = await frame();
   $("left").hidden = $("right").hidden = true;
   const selected = !key ? null : key==="ArrowLeft" ? a : b;
-  const correct = step.winner && !exitRequest ? Number(selected===step.winner) : null;
-  const feedback = exitRequest ? null : !key ? "timeout" : !step.winner ? "neutral" : correct ? "correct" : "incorrect";
+  const {correct,feedback} = scoreChoice(step,selected,exitRequest,run.design);
   const iti = 500 + Math.floor(Math.random()*501);
   if (feedback) {
     $("feedback").textContent = {timeout:"请更快作答",neutral:"已记录",correct:"✔ 正确",incorrect:"✘ 错误"}[feedback];
