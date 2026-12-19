@@ -149,7 +149,7 @@ const assets = new Map();
 const imageMetadata = new Map(STIMULI.map(item => [item.id, item]));
 let run, waiter, exitRequest = false, running = false, storageOK = true, starting = false;
 const collection = sessionMode === "web";
-let upload = Promise.resolve(), lastUploaded = -1;
+
 
 function shuffle(items) {
   const result = [...items];
@@ -206,36 +206,160 @@ function save() {
 
 function readSaved() {
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    const previousPath = sessionMode==="web" && location.pathname.startsWith("/experiment-4/")
+      ? localStorage.getItem("picture-choice-session-v1:/picture-choice/") : null;
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || previousPath);
     return saved?.version === 1 && saved.mode === sessionMode ? saved : null;
   } catch {
     return null;
   }
 }
 
-function uploadSnapshot() {
-  if (!collection) return Promise.resolve(false);
-  const snapshot = JSON.stringify(run);
-  const revision = run.rows.length * 2 + Number(run.status !== "in_progress");
-  const sessionId = run.session_id;
-  const request = upload.then(async () => {
-    for (let attempt = 0; attempt < 2; attempt++) {
+// Only web sessions sync. One sender per session; new checkpoints coalesce while a
+// request is pending. The original local snapshot remains the source of truth.
+const syncJobs = new Map();
+const outboxPrefix = STORAGE_KEY + ':pending:';
+const receiptKey = STORAGE_KEY + ':confirmed';
+function pending(job) {
+  return !job.confirmed && (job.offset < job.goal || job.record.status !== 'in_progress');
+}
+
+function syncStatus(job) {
+  if (run?.session_id !== job.record.session_id || !$("save-status")) return;
+  const status=$("save-status"), button=$("retry-upload");
+  if (!button) return;
+  const text = job.confirmed ? '数据已提交。' :
+    job.blocked ? '提交未通过校验。请下载 JSON 并交给实验组织者，原记录未被覆盖。' :
+    job.failures ? '尚未收到提交确认。联网后将自动重试，请保持页面打开。也请下载 JSON 备份。' :
+    '正在提交，请勿关闭页面。你可以先下载 JSON 备份。';
+  status.textContent = text;
+  status.style.color = job.confirmed ? '#08624b' : '#944000';
+  $("result-title").textContent = job.confirmed ? (run.status==="completed"?'任务已完成':'任务已结束') :
+    job.blocked ? '提交需要核对' : '作答结束，等待提交确认';
+  button.disabled=job.busy;
+  button.hidden=job.confirmed || !(job.failures||job.blocked);
+}
+
+function packetFor(job) {
+  const r=job.record, from=job.offset;
+  const end=Math.min(job.goal,from+24);
+  const packet={action:'append',version:r.version,session_id:r.session_id,from,rows:r.rows.slice(from,end)};
+  if (!from) {
+    const {rows,cursor,summary,compensation,status,ended_at,...meta}=r;
+    packet.meta=meta;
+  }
+  if (end===r.rows.length && r.status!=='in_progress') {
+    packet.final={status:r.status,ended_at:r.ended_at,summary:r.summary,compensation:r.compensation};
+  }
+  return packet;
+}
+
+async function drain(job) {
+  if (job.busy||job.blocked||job.timer||!pending(job)) return;
+  job.busy=true;
+  syncStatus(job);
+  const packet=packetFor(job);
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),25000);
+  try {
+    const body=JSON.stringify(packet);
+    const res=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},
+      body,signal:controller.signal,keepalive:new Blob([body]).size<48000});
+    const receipt=await res.json().catch(()=>null);
+    if(res.status===409 && receipt?.restart && packet.from>0){
+      job.offset=0;
+    }else if([400,403,409,413,415,422].includes(res.status)){
+      job.blocked=true;
+    }else{
+      if(!res.ok || receipt?.stored!==true || receipt.session_id!==packet.session_id ||
+         receipt.ack!==packet.from+packet.rows.length ||
+         receipt.status!==(packet.final?.status??'in_progress')) throw Error('unconfirmed');
+      job.offset=receipt.ack;
+      job.confirmed=!!packet.final;
+      job.failures=0;
       try {
-        const response = await fetch(ENDPOINT, {
-          method: "POST", headers: {"Content-Type": "application/json"}, body: snapshot,
-          signal: AbortSignal.timeout(6000)
-        });
-        if (response.ok && (await response.json()).stored === true) {
-          if (run?.session_id === sessionId) lastUploaded = Math.max(lastUploaded, revision);
-          return true;
-        }
-      } catch {}
-      if (attempt === 0) await sleep(750);
+        if(job.confirmed && !job.archived && (!run||run.session_id===packet.session_id))
+          localStorage.setItem(receiptKey,packet.session_id);
+        if(job.archived && !pending(job))localStorage.removeItem(outboxPrefix+packet.session_id);
+      }catch{}
     }
+  }catch{
+    job.failures++;
+    const ms=Math.min(60000,2000*2**Math.min(job.failures-1,5));
+    job.timer=setTimeout(()=>{job.timer=null;drain(job)},ms);
+  }finally{
+    clearTimeout(timer);
+    job.busy=false;
+    syncStatus(job);
+    if(!job.timer && !job.blocked && pending(job))drain(job);
+  }
+}
+
+function queueUpload(record,urgent=false,archived=false) {
+  if(!collection || record?.mode!=='web' || (!record.rows.length && record.status==='in_progress'))return;
+  const id=record.session_id;
+  let job=syncJobs.get(id);
+  if(!job){
+    job={record,offset:0,goal:0,failures:0};
+    try{
+      job.confirmed=record.status!=='in_progress' && localStorage.getItem(receiptKey)===id;
+    }catch{}
+    syncJobs.set(id,job);
+  }
+  job.record=record;
+  job.archived=job.archived||archived;
+  job.goal=record.rows.length;
+  if(urgent){clearTimeout(job.timer);job.timer=null;job.blocked=false;}
+  syncStatus(job);
+  drain(job);
+  return job;
+}
+function uploadSnapshot(){queueUpload(run);}
+
+// Keep an unfinished transfer if the next participant starts on this computer.
+function preservePrevious(saved){
+  if(!collection || saved?.mode!=='web'||(!saved.rows.length && saved.status==='in_progress'))return true;
+  const id=saved.session_id;
+  try{
+    if(localStorage.getItem(receiptKey)===id)return true;
+    const job=queueUpload(saved,false,true);
+    if(pending(job))localStorage.setItem(outboxPrefix+id,JSON.stringify(saved));
+    return true;
+  }catch{
+    alert('浏览器空间不足。请先保存上一份记录，再开始新任务。');
     return false;
+  }
+}
+function recoverTransfers(saved){
+  if(!collection)return;
+  try{
+    for(const key of Object.keys(localStorage)){
+      if(!key.startsWith(outboxPrefix))continue;
+      const old=JSON.parse(localStorage.getItem(key));
+      if(old?.session_id!==saved?.session_id&&key===outboxPrefix+old?.session_id)queueUpload(old,false,true);
+    }
+    if(saved && saved.status!=='in_progress' && localStorage.getItem(receiptKey)!==saved.session_id)queueUpload(saved);
+  }catch{}
+}
+if(sessionMode==='web' && typeof window!=='undefined' && window.addEventListener){
+  const resume=()=>{
+    for(const job of syncJobs.values())if(!job.blocked&&pending(job))queueUpload(job.record,true);
+  };
+  window.addEventListener('online',resume);
+  window.addEventListener('pageshow',resume);
+  const flush=()=>{if(collection&&run?.rows.length)queueUpload(run);};
+  window.addEventListener('pagehide',flush);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)flush();else resume();});
+  window.addEventListener('beforeunload',event=>{
+    if(!collection||!run)return;
+    const job=syncJobs.get(run.session_id);
+    const awaitingEnd=run.status!=='in_progress' ||
+      run.rows.some(r=>r.main_trial===PAYMENT_POLICY.total_trials);
+    if((awaitingEnd && !job?.confirmed)||!storageOK){
+      event.preventDefault();
+      event.returnValue='';
+    }
   });
-  upload = request.catch(() => false);
-  return upload;
 }
 
 function downloadData() {
@@ -315,6 +439,8 @@ function eventRow(row) {
   run.rows.push({seq: run.rows.length + 1, ...row, recorded_at: timestamp()});
   run.cursor++;
   save();
+  if(run.cursor===1 || row.event==='block_start' || row.event==='start' || row.event==='break' ||
+     (row.event==='choice' && row.trial%10===0))uploadSnapshot();
 }
 
 function abortIfRequested() {
@@ -630,11 +756,11 @@ async function perform(step) {
       return {accuracy, cumulative_accuracy: cumulative, feedback_band: band};
     }
     case "bonus": {
-      await showPrompt('<h1>图片任务已完成</h1><p>最后可以留下意见。点击「完成任务」后，会显示本次被试费。</p>' + pauseHint, nextButton());
+      await showPrompt('<h1>还差最后一步</h1><p>请继续到反馈页，意见可以留空。点击「完成任务」后，会显示本次被试费。</p>' + pauseHint, nextButton());
       return {};
     }
     case "comments": {
-      setPanel('<h1>任务反馈</h1><form id="comments-form"><label for="comments">欢迎留下意见（选填）。</label><textarea id="comments" maxlength="2000" placeholder="请勿填写姓名或联系方式。"></textarea><button>完成任务</button></form>');
+      setPanel('<h1>任务反馈</h1><form id="comments-form"><p>即使留空，也请点击下方「完成任务」，然后按结果页提示保存数据。</p><label for="comments">欢迎留下意见（选填）。</label><textarea id="comments" maxlength="2000" placeholder="请勿填写姓名或联系方式。"></textarea><button>完成任务</button></form>');
       return new Promise(resolve => {
         waiter = {keys: [], handler: () => { waiter = null; resolve({}); }};
         $("comments-form").onsubmit = event => {
@@ -661,7 +787,6 @@ async function runTask() {
       if (step.event === "choice") {
         await choice(step);
         abortIfRequested();
-        if (step.phase === "main" && step.trial % 10 === 0) uploadSnapshot();
         continue;
       }
       const result = await perform(step);
@@ -746,10 +871,11 @@ async function finish(status) {
 async function results() {
   const completed = run.status === "completed";
   const payment = run.compensation || calculateCompensation(run);
-  setPanel('<h1>' + (completed ? '任务已完成' : '任务已结束') + '</h1><p>感谢参与。</p>' +
+  setPanel('<h1 id="result-title">' + (completed ? '任务已完成' : '任务已结束') + '</h1><p>感谢参与。</p>' +
     '<p><strong>被试费：' + payment.total_yuan + '元</strong></p>' +
     '<p>基础报酬 ' + payment.base_yuan + ' 元，表现奖励 ' + payment.bonus_yuan + ' 元。</p>' +
-    '<p id="save-status" role="status"></p><div id="actions"></div>');
+    '<p class="muted">会话编号 ' + run.session_id.slice(0,8) + '</p>' +
+    '<p id="save-status" role="status" style="font-weight:600"></p><div id="actions"></div>');
   addDownloadButton();
   const status = $("save-status");
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -757,21 +883,15 @@ async function results() {
     status.textContent = "请下载数据文件并交给实验组织者。";
     return;
   }
-  const retry = document.createElement("button");
-  retry.textContent = "重新提交";
-  retry.className = "secondary";
-  retry.hidden = true;
+  const retry = document.createElement('button');
+  retry.id='retry-upload';
+  retry.textContent='重新提交';
+  retry.className='secondary';
+  retry.hidden=true;
   $("actions").append(retry);
-  retry.onclick = submit;
-  await submit();
-  async function submit() {
-    retry.hidden = true;
-    status.textContent = "正在提交作答。你也可以下载数据文件。";
-    const revision = run.rows.length * 2 + 1;
-    const ok = lastUploaded >= revision || await uploadSnapshot();
-    status.textContent = ok ? "数据已提交。" : "暂未收到提交确认。你可以重新提交，或下载 JSON 文件交给实验组织者。";
-    retry.hidden = ok;
-  }
+  retry.onclick=()=>queueUpload(run,true);
+  const job=queueUpload(run,true);
+  if(job)syncStatus(job);
 }
 
 function demographicsFields() {
@@ -827,6 +947,7 @@ async function home() {
     return;
   }
   const saved = readSaved();
+  recoverTransfers(saved);
   if (saved?.status === "in_progress" && !saved.stimulus_set &&
       saved.design.mainRanks.includes("gloves") &&
       saved.rows.some(row => row.phase === "main" && row.event === "block_start")) {
@@ -849,6 +970,7 @@ async function home() {
         await finish("attention_failed");
         return;
       }
+      uploadSnapshot();
       await runTask();
       return;
     }
@@ -863,7 +985,7 @@ async function home() {
   }
   setPanel('<h1>图片比较任务</h1><p>请使用带实体键盘的电脑，在安静环境中完成。按 <kbd>Esc</kbd> 可提前结束。</p><p>如果页面退出全屏，可按 <kbd>F11</kbd> 尝试重新进入全屏。</p>' +
     paymentInformation() +
-    (collection ? '<p>作答会自动提交。如果提交失败，你可以下载数据文件。</p>' : '<p>作答会保存在这个浏览器里。结束后请下载数据文件。</p>') +
+    (collection ? '<p>作答会自动提交。请等到显示“数据已提交”再关闭页面。如提交失败，请下载 JSON 备份。</p>' : '<p>作答会保存在这个浏览器里。结束后请下载数据文件。</p>') +
     '<form id="start"><label for="code">参与者编号（选填）</label><input id="code" type="text" maxlength="60" autocomplete="off" placeholder="请勿填写姓名或联系方式。">' +
     demographicsFields() +
     '<fieldset><label><input type="checkbox" required> 我已了解任务、报酬规则和数据记录方式，自愿参加。</label></fieldset><button>阅读说明</button></form>');
@@ -871,9 +993,10 @@ async function home() {
     event.preventDefault();
     if (starting) return;
     if (!$("start").reportValidity()) return;
+    if(!preservePrevious(saved))return;
     starting = true;
     run = makeRun($("code").value.trim(), readDemographics());
-    lastUploaded = -1;
+
     save();
     if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
     await runTask();

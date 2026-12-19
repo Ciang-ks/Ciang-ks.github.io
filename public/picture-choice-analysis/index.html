@@ -2,7 +2,30 @@
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>图片比较 · 数据分析</title>
 <style>
 :root{font-family:system-ui,-apple-system,"Microsoft YaHei",sans-serif;color:#203345;background:#f3f6f8;font-size:16px}*{box-sizing:border-box}body{margin:0}main{max-width:1500px;margin:auto;padding:36px 30px 60px}header{display:flex;align-items:center;justify-content:space-between;gap:24px}h1{font-size:32px;letter-spacing:-1px;margin:8px 0 12px}h2{font-size:19px;margin:0 0 20px}p{line-height:1.7}.eyebrow{color:#177e78;font-size:13px;font-weight:700;letter-spacing:2px}.muted,.note{color:#617585;font-size:14px}.status{padding:10px 14px;border-radius:20px;background:#e0f0ec;color:#176e5b;font-size:14px}.status.error{background:#fff0dc;color:#8b5112}.status.loading{background:#e7edf4;color:#4b6175}button,input,select{font:inherit}button{cursor:pointer;background:white;border:1px solid #cbd8e0;border-radius:8px;padding:9px 14px;color:#203345}button:hover{border-color:#177e78}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #57b9b1;outline-offset:2px}button:disabled{opacity:.5;cursor:wait}.cards{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;margin:28px 0 22px}.card,.panel{background:white;border:1px solid #dfe7ec;border-radius:14px}.card{padding:21px}.label{font-size:14px;color:#617585}.number{font-size:32px;font-weight:700;display:block;margin:10px 0}.card small{color:#617585}.charts{display:grid;grid-template-columns:1.2fr 1fr;gap:20px}.panel{padding:24px;margin-bottom:20px}.chart{width:100%;height:225px;display:block}.toolbar{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:20px}input,select{border:1px solid #cbd8e0;border-radius:8px;padding:10px;background:white;color:#203345}input{min-width:240px}.table-wrap{overflow:auto}table{border-collapse:collapse;width:100%;white-space:nowrap;font-size:14px}th{text-align:left;background:#f4f7f9;color:#536978;font-weight:600}th button{border:0;background:none;padding:12px 8px;font-size:13px;text-align:left}td{border-bottom:1px solid #edf1f4;padding:14px 8px}tbody tr:hover{background:#f7fafb}.badge{border-radius:5px;padding:4px 7px;font-size:12px;background:#e2f2eb;color:#236a52}.badge.no{background:#edf0f3;color:#647585}.bar{height:5px;background:#e9f0f3;width:85px;border-radius:4px;margin-top:5px;overflow:hidden}.bar i{height:100%;display:block;background:#248d87}dialog{border:0;border-radius:16px;max-width:900px;width:94%;padding:28px;color:#203345;box-shadow:0 20px 80px #172e4c44}dialog::backdrop{background:#102a4366}.detail-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:24px 0}.detail-grid div{background:#f4f7f9;padding:14px;border-radius:8px}.detail-grid b{display:block;margin-top:8px}.close{float:right}footer{line-height:1.8;font-size:13px;color:#617585}#empty{padding:30px;text-align:center;color:#617585}.legend{display:flex;gap:20px;font-size:13px;color:#617585}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#208c85;margin-right:5px}.dot.blue{background:#7697c3}@media(max-width:1000px){.cards{grid-template-columns:repeat(3,1fr)}.charts{grid-template-columns:1fr}}@media(max-width:600px){main{padding:22px 14px}header{display:block}.cards{grid-template-columns:repeat(2,1fr);gap:9px}.card{padding:16px}.number{font-size:27px}.panel{padding:16px}h1{font-size:27px}.detail-grid{grid-template-columns:repeat(2,1fr)}input{min-width:0;width:100%}}
-a{color:#146c68}.toolbar{flex-wrap:wrap;align-items:center} .toolbar a{margin-left:auto}</style>
+a{color:#146c68}.toolbar{flex-wrap:wrap;align-items:center} .toolbar a{margin-left:auto}.sync-panel{padding:18px 22px}
+.sync-top,.sync-tools{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.sync-top{justify-content:space-between}
+.sync-panel h2,.sync-panel h3,.sync-panel .note{margin:0}
+.sync-panel h3{font-size:16px;margin:12px 0}
+.sync-panel .note,#sync-overview:not(:empty){margin-top:10px}
+.sync-panel .note{line-height:1.6}
+#sync-manage,#import-box,#pending-box{border-top:1px solid #dfe7ec;margin-top:16px;padding-top:14px}
+.sync-panel #import-box .note{margin-bottom:10px}
+.sync-panel input{max-width:100%;min-width:0}
+.sync-primary{background:#126e67;color:white;border-color:#126e67}
+.sync-primary:hover{background:#115f59}
+.sync-primary:disabled{background:#71818f;cursor:not-allowed}
+.sync-chip{font-size:14px;padding:6px 11px;border-radius:6px;background:#eff4f7}
+.sync-chip.warn{color:#8b5112;background:#fff0dc}
+.sync-panel td{padding:10px 8px}
+.sync-panel th{padding:10px 8px;font-weight:500}
+.sync-panel .table-wrap,#import-list{margin-top:14px;max-height:335px;overflow:auto}
+#pending-box th{position:sticky;top:0}
+#auth-status,#import-list,#import-status{font-size:14px;overflow-wrap:anywhere}
+#import-list li{margin-bottom:6px}
+#sync-manage [hidden]{display:none}
+@media(max-width:600px){.sync-panel{padding:16px}.sync-tools{width:100%}.sync-tools button{flex:1}}
+</style>
 <main><header><div><span class="eyebrow">PICTURE CHOICE / ANALYTICS</span><h1>图片比较任务 · 数据分析</h1><div class="muted">实验二 · 双阶段学习与关键探测对 · 北京时间 UTC+8</div></div><div><p id="status" class="status loading" role="status" aria-live="polite">正在连接统计服务…</p><div class="muted" id="updated">尚未获取数据</div></div></header>
 <div class="toolbar">
 <select id="group" aria-label="组别"><option value="">G1 + G2</option><option value="G1">G1 冲突组</option><option value="G2">G2 一致组</option></select>
@@ -11,6 +34,46 @@ a{color:#146c68}.toolbar{flex-wrap:wrap;align-items:center} .toolbar a{margin-le
 <button id="refresh">立即更新</button><button id="download">下载筛选结果 CSV</button>
 <a href="./legacy.html">实验 4 数据与离线下载 ↗</a></div>
 <div class="cards" id="cards"></div>
+<section class="panel sync-panel" aria-labelledby="sync-label">
+  <div class="sync-top">
+    <h2 id="sync-label">收集进度 <span id="sync-count" class="muted"></span></h2>
+    <div class="sync-tools">
+      <button id="open-progress" aria-expanded="false" aria-controls="sync-manage">未完成明细</button>
+      <button id="open-import" class="sync-primary" aria-expanded="false" aria-controls="sync-manage">导入 JSON</button>
+    </div>
+  </div>
+  <div id="sync-overview" class="sync-tools" aria-live="polite"></div>
+  <p class="note">显示服务器最后收到的正式题数。题目已齐但未收到结束确认的记录不会计入完成样本。已按规则提前结束的会话单独统计。</p>
+  <div id="sync-manage" hidden>
+    <div class="sync-tools">
+      <label for="admin-key">研究者密钥</label>
+      <input type="file" id="admin-key" accept=".txt,text/plain">
+      <button id="lock-admin">关闭并清除密钥</button>
+    </div>
+    <p class="note" role="status" id="auth-status">请选择本机的管理密钥 TXT 文件。密钥只在本页内存中使用，关闭后需重新选择。</p>
+    <div id="import-box" hidden>
+      <h3>补交作答记录</h3>
+      <p class="note">支持本实验导出的离线或在线 JSON，可多选。确认后上传至正式数据库。按会话去重，只补充和已有数据一致的后续记录。有冲突时保留原记录。</p>
+      <div class="sync-tools"><input type="file" id="json-files" multiple accept=".json,application/json" aria-label="选择实验 JSON 文件"><button id="confirm-import" class="sync-primary" disabled>确认导入</button></div>
+      <p id="import-status" role="status"></p>
+      <ul id="import-list"></ul>
+    </div>
+    <div id="pending-box" hidden>
+      <h3>未完成及提前结束明细</h3>
+      <div class="sync-tools">
+        <select id="pending-filter" aria-label="进度状态"><option value="all">全部非完成记录</option><option value="missing">待结束确认</option><option value="partial">题目未齐</option><option value="ended">已提前结束</option></select>
+        <input type="search" id="pending-search" placeholder="搜索被试或会话编号" aria-label="筛选未完成记录">
+        <button id="reload-progress">更新明细</button>
+      </div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>被试 / 会话</th><th>实验</th><th>正式题进度</th><th>最近一组</th><th>当前状态</th><th>服务器收到时间 · UTC+8</th></tr></thead>
+        <tbody id="pending-rows"></tbody>
+      </table></div>
+      <p class="note" id="pending-empty"></p>
+    </div>
+  </div>
+</section>
+
 <div class="charts">
 <section class="panel"><h2>反馈正确率 · 8 个 Block</h2>
 <div class="legend"><span><i class="dot"></i>G1 冲突组</span><span><i class="dot blue"></i>G2 一致组</span></div>
@@ -23,7 +86,7 @@ a{color:#146c68}.toolbar{flex-wrap:wrap;align-items:center} .toolbar a{margin-le
 <div class="table-wrap"><table><thead><tr><th>组别</th><th>探测对</th><th>阶段一</th><th>阶段二</th><th>变化</th></tr></thead><tbody id="probes"></tbody></table></div></section>
 <section class="panel"><h2>完成会话 <span class="muted" id="count"></span></h2>
 <div class="table-wrap"><table><thead><tr id="head"></tr></thead><tbody id="rows"></tbody></table></div><div id="empty" hidden>暂无符合条件的数据</div></section>
-<footer>阶段一末两组至少 36/45，未通过者仅计入筛停人数。阶段二末两组须 63/63，且全程正式题遗漏率不超过 20% 才纳入。每个会话独立计数。收集进度按组别统计，不受搜索或样本筛选影响。每 30 秒自动刷新，服务最多缓存 10 秒。公开统计不含人口信息、问卷或逐题记录。</footer>
+<footer>阶段一末两组至少 36/45，未通过者计入提前结束统计。阶段二末两组须 63/63，且全程正式题遗漏率不超过 20% 才纳入。每个会话独立计数。收集进度按组别统计，不受搜索或样本筛选影响。每 30 秒自动刷新，服务最多缓存 10 秒。公开统计不含人口信息、问卷或逐题记录。</footer>
 <dialog id="detail"><button class="close" id="close">关闭</button><h2 id="detail-title"></h2><div id="detail-body"></div></dialog></main>
 <script>
 'use strict';
@@ -43,6 +106,7 @@ const total=(a,k)=>a.reduce((sum,r)=>sum+r[k],0);
 const proportion=(a,k)=>total(a,'n')?total(a,k)/total(a,'n'):null;
 function render(){
  if(!data)return;
+ syncView();
  const q=$('search').value.trim().toLowerCase(), f=$('filter').value;
  const buckets=groups().map(g=>data.groups[g]);
  const states=buckets.map(b=>b.states), records=buckets.flatMap(b=>b.records);
@@ -104,6 +168,177 @@ $('download').onclick=()=>{
  a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));
  a.download='picture-choice-v2.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
 };
+// Anonymous progress counts are public. Only the researcher can open a session list
+// or send an explicit import. Never put the key in a URL, localStorage or a log.
+const syncView = (() => {
+  const version=2, limit=version===1?420:440;
+  const target='https://pi.tail6efca3.ts.net/collect';
+  let secret='', items=[], batch=[], tab='', revision=0, importing=false;
+  const visibleGroups=()=>version===1?['']:groups();
+  const count=(a,k)=>a.reduce((n,b)=>n+(b.states[k]||0),0);
+  function overview(){
+    if(!data)return;
+    const buckets=version===1?[data]:groups().map(g=>data.groups[g]);
+    const counts=new Map();
+    for(const bucket of buckets)for(const entry of bucket.progress||[]){
+      counts.set(entry.n,(counts.get(entry.n)||0)+entry.count);
+    }
+    const full=counts.get(limit)||0;
+    $('sync-count').textContent=' · 未确认 '+count(buckets,'in_progress')+' 份';
+    const chips=[];
+    if(full)chips.push('<span class="sync-chip warn">题目已齐 · 待结束确认 '+full+' 份</span>');
+    for(const [n,c] of [...counts].sort((a,b)=>b[0]-a[0])){
+      if(n!==limit)chips.push('<span class="sync-chip">'+n+' / '+limit+' 题 · '+c+' 份</span>');
+    }
+    chips.push('<span class="sync-chip">提前结束 '+(count(buckets,'withdrawn')+count(buckets,version===1?'attention_failed':'stage1_failed'))+' 份</span>');
+    $('sync-overview').innerHTML=chips.join('');
+    if(secret)renderPending();
+  }
+  const stateText=(status,n)=>({completed:'已完成',withdrawn:'主动退出',stage1_failed:'阶段一未达标',attention_failed:'数字检查未通过',
+    in_progress:n===limit?'待结束确认':'题目未齐'}[status]||'状态未知');
+  function renderPending(){
+    const q=$('pending-search').value.trim().toLowerCase(), flag=$('pending-filter').value;
+    const subset=items.filter(r=>{
+      const kind=r.status!=='in_progress'?'ended':r.n===limit?'missing':'partial';
+      return visibleGroups().includes(r.group) && (flag==='all'||kind===flag) && (r.code+' '+r.id).toLowerCase().includes(q);
+    });
+    $('pending-rows').innerHTML=subset.map(r=>{
+      const block=r.block?(version===2?'阶段'+r.stage+' · ':'')+'第 '+r.block+' 组':'—';
+      return '<tr><td>'+esc(r.code||'匿名')+'<div class="muted">'+esc(r.id)+'</div></td><td>'+esc(r.group||'实验 4')+
+        '</td><td>'+esc(r.n)+' / '+limit+'</td><td>'+esc(block)+'</td><td>'+esc(stateText(r.status,r.n))+'</td><td>'+date(r.received)+'</td></tr>';
+    }).join('');
+    $('pending-empty').textContent=subset.length?'共 '+subset.length+' 份。短编号可与结果页或 JSON 文件名核对。':'暂无符合条件的记录。';
+  }
+  async function request(action,session){
+    const timeout=new AbortController(),timer=setTimeout(()=>timeout.abort(),action==='import'?90000:25000);
+    try{
+      const response=await fetch(target,{method:'POST',headers:{Authorization:'Bearer '+secret,'Content-Type':'application/json'},
+        body:JSON.stringify({action,session,version}),cache:'no-store',credentials:'omit',redirect:'error',signal:timeout.signal});
+      const result=await response.json();
+      if(!response.ok)throw new Error(({400:'格式或题数不符',403:'密钥无效或权限不足',409:'记录冲突，未覆盖',413:'文件过大'})[response.status]||'服务未确认，请重试');
+      return result;
+    }finally{clearTimeout(timer)}
+  }
+  async function updatePrivate(){
+    const current=revision;
+    if(!secret)return;
+    try{
+      const response=await request('progress');
+      if(current!==revision)return;
+      if(!Array.isArray(response.items))throw Error('未收到明细');
+      items=response.items;
+      $('auth-status').textContent='已解锁 · 明细更新于 '+date(new Date().toISOString())+'。离开前请清除密钥。';
+      $('pending-box').hidden=tab!=='progress';
+      $('import-box').hidden=tab!=='import';
+      renderPending();
+    }catch(e){
+      if(current!==revision)return;
+      lock(false);
+      $('auth-status').textContent='未能读取明细，请检查管理密钥和网络后重试。';
+    }
+  }
+  function select(view){
+    if(importing)return;
+    tab=view;
+    $('sync-manage').hidden=!tab;
+    for(const name of ['progress','import'])$('open-'+name).setAttribute('aria-expanded',String(tab===name));
+    $('pending-box').hidden=!secret||tab!=='progress';
+    $('import-box').hidden=!secret||tab!=='import';
+    if(view&&secret)updatePrivate();
+  }
+  function lock(close=true){
+    revision++;
+    secret='';items=[];batch=[];
+    for(const field of ['admin-key','json-files','pending-search'])$(field).value='';
+    for(const id of ['import-list','pending-rows','import-status','pending-empty'])$(id).textContent='';
+    $('confirm-import').disabled=true;
+    $('pending-box').hidden=$('import-box').hidden=true;
+    $('auth-status').textContent='请选择研究者管理密钥 TXT 文件。密钥仅在本页内存中使用。';
+    if(close)select('');
+  }
+  $('open-progress').onclick=()=>select('progress');
+  $('open-import').onclick=()=>select('import');
+  $('lock-admin').onclick=()=>lock();
+  $('admin-key').onchange=async e=>{
+    const file=e.target.files[0];
+    if(!file)return;
+    lock(false);
+    const current=revision;
+    const key=file.size<256?(await file.text()).trim():'';
+    if(current!==revision)return;
+    if(!/^[a-f0-9]{64}$/.test(key)){$('auth-status').textContent='请选择正确的管理密钥 TXT 文件。';return;}
+    secret=key;
+    $('auth-status').textContent='正在校验…';
+    await updatePrivate();
+  };
+  $('reload-progress').onclick=updatePrivate;
+  $('pending-filter').onchange=renderPending;
+  $('pending-search').oninput=renderPending;
+  $('json-files').onchange=async e=>{
+    const current=++revision;
+    const files=[...e.target.files];
+    batch=[];
+    $('import-list').replaceChildren();
+    $('confirm-import').disabled=true;
+    const ids=new Set();
+    for(const file of files){
+      const li=document.createElement('li');
+      $('import-list').append(li);
+      try{
+        if(file.size>2*1024*1024)throw Error();
+        const d=JSON.parse((await file.text()).replace(/^\uFEFF/,''));
+        if(current!==revision)return;
+        if(!d||![1,2].includes(d.version)||!['web','offline'].includes(d.mode)||!/^[a-f0-9]{32}$/.test(d.session_id)||
+          !Array.isArray(d.rows)||d.cursor!==d.rows.length||!Array.isArray(d.design?.main))throw Error();
+        if(d.version!==version){li.textContent=file.name+' · 属于另一实验，请切换分析页';continue;}
+        const n=d.rows.filter(r=>r.event==='choice'&&r.phase==='main'&&!r.interrupted).length;
+        const label=file.name+' · '+(version===2?d.design.group:'实验 4')+' · '+d.session_id.slice(0,8)+' · '+n+'/'+limit+' · '+stateText(d.status,n);
+        const fingerprint=JSON.stringify(d);
+        if(ids.has(fingerprint)){li.textContent=label+' · 已跳过重复文件';continue;}
+        ids.add(fingerprint);
+        li.textContent=label;
+        batch.push({d,li,label});
+      }catch{li.textContent=file.name+' · 无效的实验 JSON，已跳过';}
+    }
+    if(current!==revision)return;
+    $('import-status').textContent='已选择 '+files.length+' 份，可导入 '+batch.length+' 份。请核对后确认。';
+    $('confirm-import').disabled=!batch.length;
+  };
+  $('confirm-import').onclick=async()=>{
+    if(!secret||!batch.length||importing)return;
+    const current=revision;
+    importing=true;
+    const controls=['json-files','confirm-import','admin-key','lock-admin','open-progress','open-import'];
+    controls.forEach(id=>$(id).disabled=true);
+    const counts={created:0,updated:0,duplicate:0,failed:0};
+    const failed=[];
+    for(const entry of batch){
+      if(current!==revision)break;
+      entry.li.textContent=entry.label+' · 正在提交…';
+      try{
+        const res=await request('import',entry.d);
+        if(!res.stored||res.session_id!==entry.d.session_id||!['created','updated','duplicate'].includes(res.outcome))throw Error('未确认');
+        counts[res.outcome]++;
+        entry.li.textContent=entry.label+' · '+({created:'新增',updated:'已补齐后续记录',duplicate:'已有相同或更完整记录，已跳过'})[res.outcome];
+      }catch(e){
+        counts.failed++;
+        failed.push(entry);
+        entry.li.textContent=entry.label+' · '+(e.name==='Error'?e.message:'未确认，保留文件并重试');
+      }
+    }
+    importing=false;
+    controls.forEach(id=>$(id).disabled=false);
+    if(current!==revision)return;
+    batch=failed;
+    $('confirm-import').disabled=!failed.length;
+    $('import-status').textContent='新增 '+counts.created+' 份，更新 '+counts.updated+' 份，重复 '+counts.duplicate+' 份，未确认 '+counts.failed+' 份。'+(failed.length?'再次点击只重试未确认的文件。':'');
+    $('json-files').value='';
+    refresh();
+  };
+  if(typeof window!=='undefined')window.addEventListener('pagehide',()=>lock());
+  return overview;
+})();
+
 async function refresh(){if(busy)return;busy=true;$('refresh').disabled=true;$('status').className='status loading';$('status').textContent='正在更新…';try{const response=await fetch(API,{cache:'no-store',signal:AbortSignal.timeout(15000)});if(!response.ok)throw new Error('HTTP '+response.status);const next=await response.json();if(!Array.isArray(next.groups?.G1?.records)||!Array.isArray(next.groups?.G2?.records)||!next.states||!Number.isFinite(Date.parse(next.updated)))throw new Error('数据格式异常');data=next;render();$('updated').textContent='统计时间 '+date(data.updated);$('status').className='status';$('status').textContent='已连接 · 每 30 秒自动更新';}catch(e){$('status').className='status error';$('status').textContent=data?'连接失败 · 正显示上次结果':'连接失败 · 暂时无法获取数据';if(!data)$('updated').textContent='请稍后点击“立即更新”重试';}finally{busy=false;$('refresh').disabled=false;}}
 $('refresh').onclick=refresh;$('search').oninput=render;$('filter').onchange=render;
 refresh();setInterval(refresh,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
