@@ -51,7 +51,7 @@
     </div>
   </div>
   <div id="sync-overview" class="sync-tools" aria-live="polite"></div>
-  <p class="note">显示服务器最后收到的正式题数。题目已齐但未收到结束确认的记录不会计入完成样本。已按规则提前结束的会话单独统计。</p>
+  <p class="note">服务器收齐 420 道正式题后自动计入完成样本，无需手动提交或填写问卷。提前结束和主动退出的会话单独统计。</p>
   <div id="sync-manage" hidden>
     <div class="sync-tools">
       <label for="admin-key">研究者密钥</label>
@@ -69,7 +69,7 @@
     <div id="pending-box" hidden>
       <h3>未完成及提前结束明细</h3>
       <div class="sync-tools">
-        <select id="pending-filter" aria-label="进度状态"><option value="all">全部非完成记录</option><option value="missing">待结束确认</option><option value="partial">题目未齐</option><option value="ended">已提前结束</option></select>
+        <select id="pending-filter" aria-label="进度状态"><option value="all">全部非完成记录</option><option value="partial">题目未齐</option><option value="ended">已提前结束</option></select>
         <input type="search" id="pending-search" placeholder="搜索被试或会话编号" aria-label="筛选未完成记录">
         <button id="reload-progress">更新明细</button>
       </div>
@@ -84,7 +84,7 @@
 
 <div class="charts"><section class="panel"><h2>六组任务的正确率变化</h2><div class="legend"><span><i class="dot"></i>筛选后全部会话</span><span><i class="dot blue"></i>相邻价值图片</span></div><svg id="learning" class="chart" viewBox="0 0 640 225" role="img" aria-label="各组正确率折线图"></svg><p class="note">实线为各组有效作答合并后的正确率；虚线为相邻价值图片。横向灰线为 50%。</p></section><section class="panel"><h2>每天完成的数据份数</h2><svg id="daily" class="chart" viewBox="0 0 560 225" role="img" aria-label="每日完整会话数量柱状图"></svg><p class="note">仅统计已完成且包含全部 420 道正式题的会话，随下方筛选条件更新。</p></section></div>
 <section class="panel"><h2>完整数据明细 <span class="muted" id="count"></span></h2><div class="toolbar"><input id="search" aria-label="搜索参与者编号或会话" placeholder="搜索参与者编号或会话"><select id="filter" aria-label="筛选学习条件"><option value="all">全部完整数据</option><option value="pass">末两组正确率 ≥ 60%</option><option value="fail">末两组正确率 &lt; 60%</option><option value="quality">有超时、极快作答或页面失焦</option></select><button id="refresh">立即更新</button><button id="download">下载筛选结果 CSV</button></div><div class="table-wrap"><table><thead><tr id="head"></tr></thead><tbody id="rows"></tbody></table></div><div id="empty" hidden>暂无符合条件的数据</div></section>
-<footer>统计口径：每份数据为一个独立会话，同一参与者多次完成会分别计数。完整数据要求状态为已完成，且有 420 道正式题记录。正确率分母为非超时、非中断且有正确性记录的正式题；未作答题不计入该正确率。末两组正确率沿用实验保存值。总时长包含指导语、练习及休息；反应时为有效作答的中位数。极快作答指反应时小于 200 毫秒，仅供检查。<br>页面每 30 秒读取 pi 已收到的数据；统计服务最多缓存 10 秒。公开接口仅提供统计字段，不提供姓名、人口信息、留言或逐题记录。未填写编号或疑似姓名以匿名会话编号显示。统计不自动排除低正确率或数据质量异常的会话。</footer>
+<footer>统计口径：每份数据为一个独立会话，同一参与者多次完成会分别计数。收齐 420 道正式题即计入完成样本。正确率分母为非超时、非中断且有正确性记录的正式题；未作答题不计入该正确率。末两组正确率优先使用实验保存值，缺少汇总时按逐题作答计算。总时长包含指导语、练习及休息；反应时为有效作答的中位数。极快作答指反应时小于 200 毫秒，仅供检查。<br>页面每 30 秒读取 pi 已收到的数据；统计服务最多缓存 10 秒。公开接口仅提供统计字段，不提供姓名、人口信息、留言或逐题记录。未填写编号或疑似姓名以匿名会话编号显示。统计不自动排除低正确率或数据质量异常的会话。</footer>
 <dialog id="detail"><button class="close" id="close">关闭</button><h2 id="detail-title"></h2><div id="detail-body"></div></dialog></main>
 <script>
 'use strict';
@@ -127,10 +127,8 @@ const syncView = (() => {
     for(const bucket of buckets)for(const entry of bucket.progress||[]){
       counts.set(entry.n,(counts.get(entry.n)||0)+entry.count);
     }
-    const full=counts.get(limit)||0;
-    $('sync-count').textContent=' · 未确认 '+count(buckets,'in_progress')+' 份';
+    $('sync-count').textContent=' · 题目未齐 '+count(buckets,'in_progress')+' 份';
     const chips=[];
-    if(full)chips.push('<span class="sync-chip warn">题目已齐 · 待结束确认 '+full+' 份</span>');
     for(const [n,c] of [...counts].sort((a,b)=>b[0]-a[0])){
       if(n!==limit)chips.push('<span class="sync-chip">'+n+' / '+limit+' 题 · '+c+' 份</span>');
     }
@@ -139,11 +137,12 @@ const syncView = (() => {
     if(secret)renderPending();
   }
   const stateText=(status,n)=>({completed:'已完成',withdrawn:'主动退出',stage1_failed:'阶段一未达标',attention_failed:'数字检查未通过',
-    in_progress:n===limit?'待结束确认':'题目未齐'}[status]||'状态未知');
+    in_progress:n===limit?'题目已齐':'题目未齐'}[status]||'状态未知');
   function renderPending(){
     const q=$('pending-search').value.trim().toLowerCase(), flag=$('pending-filter').value;
     const subset=items.filter(r=>{
-      const kind=r.status!=='in_progress'?'ended':r.n===limit?'missing':'partial';
+      if(r.status==='in_progress'&&r.n===limit)return false;
+      const kind=r.status!=='in_progress'?'ended':'partial';
       return visibleGroups().includes(r.group) && (flag==='all'||kind===flag) && (r.code+' '+r.id).toLowerCase().includes(q);
     });
     $('pending-rows').innerHTML=subset.map(r=>{

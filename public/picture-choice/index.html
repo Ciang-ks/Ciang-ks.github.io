@@ -266,6 +266,11 @@ function readSaved() {
 const syncJobs = new Map();
 const outboxPrefix = STORAGE_KEY + ':pending:';
 const receiptKey = STORAGE_KEY + ':confirmed';
+const receiptFor = r => r.rows.at(-1)?.optional ? r.session_id+':'+r.cursor : r.session_id;
+function allTrialsSaved(record){
+  const main=record.rows.filter(r=>r.event==='choice' && r.phase==='main' && !r.interrupted);
+  return main.length===PAYMENT_POLICY.total_trials && main.every((r,i)=>r.main_trial===i+1);
+}
 function pending(job) {
   return !job.confirmed && (job.offset < job.goal || job.record.status !== 'in_progress');
 }
@@ -274,13 +279,16 @@ function syncStatus(job) {
   if (run?.session_id !== job.record.session_id || !$("save-status")) return;
   const status=$("save-status"), button=$("retry-upload");
   if (!button) return;
-  const text = job.confirmed ? '数据已提交。' :
+  const extra=run.rows.at(-1)?.optional && job.completedAck;
+  const text = job.confirmed ? (run.rows.at(-1)?.optional?'作答和选填反馈均已保存。':'数据已提交。') :
+    extra ? (job.blocked?'作答已提交，选填反馈未通过校验。可下载 JSON 备份。':
+      job.failures?'作答已提交，选填反馈将在联网后自动重试。':'作答已提交，正在保存选填反馈。') :
     job.blocked ? '提交未通过校验。请下载 JSON 并交给实验组织者，原记录未被覆盖。' :
     job.failures ? '尚未收到提交确认。联网后将自动重试，请保持页面打开。也请下载 JSON 备份。' :
     '正在提交，请勿关闭页面。你可以先下载 JSON 备份。';
   status.textContent = text;
   status.style.color = job.confirmed ? '#08624b' : '#944000';
-  $("result-title").textContent = job.confirmed ? (run.status==="completed"?'任务已完成':'任务已结束') :
+  $("result-title").textContent = job.confirmed || extra ? (run.status==="completed"?'任务已完成':'任务已结束') :
     job.blocked ? '提交需要核对' : '作答结束，等待提交确认';
   button.disabled=job.busy;
   button.hidden=job.confirmed || !(job.failures||job.blocked);
@@ -288,7 +296,9 @@ function syncStatus(job) {
 
 function packetFor(job) {
   const r=job.record, from=job.offset;
-  const end=Math.min(job.goal,from+24);
+  let end=Math.min(job.goal,from+24);
+  // Keep the two possible optional rows together when replaying a saved session.
+  if(end===r.rows.length-1 && r.rows.at(-1)?.optional && r.rows.at(-2)?.event==='disturbance')end--;
   const packet={action:'append',version:r.version,session_id:r.session_id,from,rows:r.rows.slice(from,end)};
   if (!from) {
     const {rows,cursor,summary,compensation,status,ended_at,...meta}=r;
@@ -321,11 +331,12 @@ async function drain(job) {
          receipt.ack!==packet.from+packet.rows.length ||
          receipt.status!==(packet.final?.status??'in_progress')) throw Error('unconfirmed');
       job.offset=receipt.ack;
-      job.confirmed=!!packet.final;
+      if(packet.final)job.completedAck=true;
+      job.confirmed=!!packet.final && job.offset===job.goal;
       job.failures=0;
       try {
         if(job.confirmed && !job.archived && (!run||run.session_id===packet.session_id))
-          localStorage.setItem(receiptKey,packet.session_id);
+          localStorage.setItem(receiptKey,receiptFor(job.record));
         if(job.archived && !pending(job))localStorage.removeItem(outboxPrefix+packet.session_id);
       }catch{}
     }
@@ -348,13 +359,15 @@ function queueUpload(record,urgent=false,archived=false) {
   if(!job){
     job={record,offset:0,goal:0,failures:0};
     try{
-      job.confirmed=record.status!=='in_progress' && localStorage.getItem(receiptKey)===id;
+      job.confirmed=record.status!=='in_progress' && localStorage.getItem(receiptKey)===receiptFor(record);
+      if(job.confirmed){job.offset=record.cursor;job.completedAck=true;}
     }catch{}
     syncJobs.set(id,job);
   }
   job.record=record;
   job.archived=job.archived||archived;
   job.goal=record.rows.length;
+  if(job.goal>job.offset)job.confirmed=false;
   if(urgent){clearTimeout(job.timer);job.timer=null;job.blocked=false;}
   syncStatus(job);
   drain(job);
@@ -367,7 +380,7 @@ function preservePrevious(saved){
   if(!collection || saved?.mode!=='web'||(!saved.rows.length && saved.status==='in_progress'))return true;
   const id=saved.session_id;
   try{
-    if(localStorage.getItem(receiptKey)===id)return true;
+    if(localStorage.getItem(receiptKey)===receiptFor(saved))return true;
     const job=queueUpload(saved,false,true);
     if(pending(job))localStorage.setItem(outboxPrefix+id,JSON.stringify(saved));
     return true;
@@ -384,7 +397,7 @@ function recoverTransfers(saved){
       const old=JSON.parse(localStorage.getItem(key));
       if(old?.session_id!==saved?.session_id&&key===outboxPrefix+old?.session_id)queueUpload(old,false,true);
     }
-    if(saved && saved.status!=='in_progress' && localStorage.getItem(receiptKey)!==saved.session_id)queueUpload(saved);
+    if(saved && saved.status!=='in_progress' && localStorage.getItem(receiptKey)!==receiptFor(saved))queueUpload(saved);
   }catch{}
 }
 if(sessionMode==='web' && typeof window!=='undefined' && window.addEventListener){
@@ -521,7 +534,6 @@ function stepsFor(design) {
     });
     if (stageNo && block===4) steps.push({event:"criterion",phase,block,stageNo});
   }
-  steps.push({event:"comments"});
   return steps;
 }
 
@@ -638,18 +650,7 @@ async function perform(step) {
       return {};
     case "criterion":
       return criterion(run.rows,step.stageNo);
-    case "comments": {
-      setPanel('<h1>任务反馈</h1><form id="comments-form"><p>即使留空，也请点击下方「完成任务」，然后按结果页提示保存数据。</p><label for="comments">你是否注意到中途加入了新图片？大约在第几组？你采用了什么策略？（选填）</label><textarea id="comments" maxlength="2000" placeholder="请勿填写姓名或联系方式。"></textarea><button>完成任务</button></form>');
-      return new Promise(resolve => {
-        waiter = {keys: [], handler: () => { waiter = null; resolve({}); }};
-        $("comments-form").onsubmit = event => {
-          event.preventDefault();
-          if (!waiter) return;
-          waiter = null;
-          resolve({comments: $("comments").value.trim()});
-        };
-      });
-    }
+
   }
 }
 
@@ -718,7 +719,8 @@ function calculateCompensation(session) {
 
 async function finish(status) {
   run.status = status;
-  run.ended_at = timestamp();
+  const last=run.rows.findLast(r=>r.event==='choice' && r.phase==='main' && !r.interrupted);
+  run.ended_at = status==='completed' && last?.recorded_at ? last.recorded_at : timestamp();
   const trials = run.rows.filter(r => r.event==="choice" && r.phase==="main" && !r.interrupted);
   const omission = trials.length ? trials.filter(r => r.timeout).length/trials.length : null;
   const [first,second] = run.rows.filter(r => r.event==="criterion");
@@ -729,6 +731,50 @@ async function finish(status) {
   await results();
 }
 
+// The task has already ended. Sending a note never changes the answers,
+// completion time, eligibility or payment.
+function optionalFeedback(){
+  if(run.status!=='completed' || run.rows.some(r=>r.event==='comments'))return;
+  const fourth=run.version===1;
+  const askDisturbance=fourth && !run.rows.some(r=>r.event==='disturbance'&&r.phase==='main'&&r.block===6);
+  const form=document.createElement('form');
+  form.id='comments-form';
+  form.innerHTML='<hr><p><strong>任务反馈（选填）</strong></p>'+
+    '<p class="muted">作答已结束。是否填写反馈不影响任务完成或报酬。</p>'+
+    (askDisturbance?'<fieldset><legend>第 6 组任务中，你有被打断吗？</legend>'+
+      '<label><input type="radio" name="disturbance" value="1"> 有</label>　'+
+      '<label><input type="radio" name="disturbance" value="0"> 没有</label></fieldset><br>':'')+
+    '<label for="comments">'+(fourth?'如有其他意见，可以写在这里。':
+      '你是否注意到中途加入了新图片？大约在第几组？你采用了什么策略？')+'</label>'+
+    '<textarea id="comments" maxlength="2000" placeholder="请勿填写姓名或联系方式。"></textarea>'+
+    '<button type="submit" class="secondary" disabled>保存选填反馈</button>';
+  const button=form.querySelector('button');
+  const response=()=>form.querySelector('input:checked')?.value;
+  const start=performance.now();
+  let responseTime;
+  form.oninput=event=>{
+    if(event.target.name==='disturbance')responseTime=round(performance.now()-start);
+    button.disabled=!response()&&!$('comments').value.trim();
+  };
+  form.onsubmit=event=>{
+    event.preventDefault();
+    if(button.disabled)return;
+    button.disabled=true;
+    const key=response(), comments=$('comments').value.trim();
+    const rows=[];
+    if(key)rows.push({event:'disturbance',phase:'main',block:6,response_key:key,
+      disturbed:key==='1',rt_ms:responseTime});
+    rows.push({event:'comments',phase:'main',block:null,optional:true,comments});
+    for(const row of rows)run.rows.push({...row,seq:++run.cursor,recorded_at:timestamp()});
+    save();
+    form.remove();
+    if(collection)queueUpload(run,true);
+    else $('save-status').textContent='已添加反馈。请下载包含反馈的 JSON 文件并交给实验组织者。';
+  };
+  panel.append(form);
+}
+
+
 async function results() {
   const completed = run.status === "completed";
   const payment = run.compensation || calculateCompensation(run);
@@ -738,6 +784,7 @@ async function results() {
     '<p class="muted">会话编号 ' + run.session_id.slice(0,8) + '</p>' +
     '<p id="save-status" role="status" style="font-weight:600"></p><div id="actions"></div>');
   addDownloadButton();
+  optionalFeedback();
   const status = $("save-status");
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   if (!collection) {
@@ -809,6 +856,11 @@ async function home() {
   }
   const saved = readSaved();
   recoverTransfers(saved);
+  if(saved?.status==='in_progress' && allTrialsSaved(saved)){
+    run=saved;
+    await runTask();
+    return;
+  }
   if (saved?.status === "in_progress") {
     const {key} = await showPrompt('<h1>继续任务</h1><p>此浏览器中有一份尚未完成的记录。</p>',
       [{label:"继续任务",keys:[" "]},{label:"开始新任务",value:"new",secondary:true}]);

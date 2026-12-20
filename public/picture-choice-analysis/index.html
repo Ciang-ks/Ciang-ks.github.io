@@ -43,7 +43,7 @@ a{color:#146c68}.toolbar{flex-wrap:wrap;align-items:center} .toolbar a{margin-le
     </div>
   </div>
   <div id="sync-overview" class="sync-tools" aria-live="polite"></div>
-  <p class="note">显示服务器最后收到的正式题数。题目已齐但未收到结束确认的记录不会计入完成样本。已按规则提前结束的会话单独统计。</p>
+  <p class="note">服务器收齐 440 道正式题后自动计入完成样本，无需手动提交或填写问卷。提前结束和主动退出的会话单独统计。</p>
   <div id="sync-manage" hidden>
     <div class="sync-tools">
       <label for="admin-key">研究者密钥</label>
@@ -61,7 +61,7 @@ a{color:#146c68}.toolbar{flex-wrap:wrap;align-items:center} .toolbar a{margin-le
     <div id="pending-box" hidden>
       <h3>未完成及提前结束明细</h3>
       <div class="sync-tools">
-        <select id="pending-filter" aria-label="进度状态"><option value="all">全部非完成记录</option><option value="missing">待结束确认</option><option value="partial">题目未齐</option><option value="ended">已提前结束</option></select>
+        <select id="pending-filter" aria-label="进度状态"><option value="all">全部非完成记录</option><option value="partial">题目未齐</option><option value="ended">已提前结束</option></select>
         <input type="search" id="pending-search" placeholder="搜索被试或会话编号" aria-label="筛选未完成记录">
         <button id="reload-progress">更新明细</button>
       </div>
@@ -183,10 +183,8 @@ const syncView = (() => {
     for(const bucket of buckets)for(const entry of bucket.progress||[]){
       counts.set(entry.n,(counts.get(entry.n)||0)+entry.count);
     }
-    const full=counts.get(limit)||0;
-    $('sync-count').textContent=' · 未确认 '+count(buckets,'in_progress')+' 份';
+    $('sync-count').textContent=' · 题目未齐 '+count(buckets,'in_progress')+' 份';
     const chips=[];
-    if(full)chips.push('<span class="sync-chip warn">题目已齐 · 待结束确认 '+full+' 份</span>');
     for(const [n,c] of [...counts].sort((a,b)=>b[0]-a[0])){
       if(n!==limit)chips.push('<span class="sync-chip">'+n+' / '+limit+' 题 · '+c+' 份</span>');
     }
@@ -195,11 +193,12 @@ const syncView = (() => {
     if(secret)renderPending();
   }
   const stateText=(status,n)=>({completed:'已完成',withdrawn:'主动退出',stage1_failed:'阶段一未达标',attention_failed:'数字检查未通过',
-    in_progress:n===limit?'待结束确认':'题目未齐'}[status]||'状态未知');
+    in_progress:n===limit?'题目已齐':'题目未齐'}[status]||'状态未知');
   function renderPending(){
     const q=$('pending-search').value.trim().toLowerCase(), flag=$('pending-filter').value;
     const subset=items.filter(r=>{
-      const kind=r.status!=='in_progress'?'ended':r.n===limit?'missing':'partial';
+      if(r.status==='in_progress'&&r.n===limit)return false;
+      const kind=r.status!=='in_progress'?'ended':'partial';
       return visibleGroups().includes(r.group) && (flag==='all'||kind===flag) && (r.code+' '+r.id).toLowerCase().includes(q);
     });
     $('pending-rows').innerHTML=subset.map(r=>{
