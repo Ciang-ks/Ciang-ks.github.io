@@ -529,7 +529,7 @@ function criterion(rows, stageNo) {
   const trials = rows.filter(r => r.event==="choice" && r.stageNo===stageNo &&
     [3,4].includes(r.block) && r.has_feedback && !r.interrupted);
   const correct = trials.filter(r => !r.timeout && r.correct===1).length;
-  const total = trials.length, threshold = stageNo===1 ? .8 : 1;
+  const total = trials.length, threshold = stageNo===1 ? .6 : 1;
   return {correct,total,accuracy:total ? correct/total : null,threshold,
     passed:total===(stageNo===1 ? 45 : 63) && correct/total>=threshold};
 }

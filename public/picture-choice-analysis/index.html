@@ -86,7 +86,7 @@ a{color:#146c68}.toolbar{flex-wrap:wrap;align-items:center} .toolbar a{margin-le
 <div class="table-wrap"><table><thead><tr><th>组别</th><th>探测对</th><th>阶段一</th><th>阶段二</th><th>变化</th></tr></thead><tbody id="probes"></tbody></table></div></section>
 <section class="panel"><h2>完成会话 <span class="muted" id="count"></span></h2>
 <div class="table-wrap"><table><thead><tr id="head"></tr></thead><tbody id="rows"></tbody></table></div><div id="empty" hidden>暂无符合条件的数据</div></section>
-<footer>阶段一末两组至少 36/45，未通过者计入提前结束统计。阶段二末两组须 63/63，且全程正式题遗漏率不超过 20% 才纳入。每个会话独立计数。收集进度按组别统计，不受搜索或样本筛选影响。每 30 秒自动刷新，服务最多缓存 10 秒。公开统计不含人口信息、问卷或逐题记录。</footer>
+<footer>阶段一末两组至少 27/45（60%），未通过者计入提前结束统计。阶段二末两组须 63/63，且全程正式题遗漏率不超过 20% 才纳入。每个会话独立计数。收集进度按组别统计，不受搜索或样本筛选影响。每 30 秒自动刷新，服务最多缓存 10 秒。公开统计不含人口信息、问卷或逐题记录。</footer>
 <dialog id="detail"><button class="close" id="close">关闭</button><h2 id="detail-title"></h2><div id="detail-body"></div></dialog></main>
 <script>
 'use strict';
@@ -117,7 +117,7 @@ function render(){
   ['完成会话',records.length,groups().map(g=>g+' · '+data.groups[g].records.length).join('　')],
   ['阶段一筛停',total(states,'stage1_failed'),'未完成 '+total(states,'in_progress')+' · 退出 '+total(states,'withdrawn')],
   ['当前筛选',filtered.length,'符合纳入 '+filtered.filter(r=>r.include).length+' 份'],
-  ['阶段一末两组',pct(mean(filtered.map(r=>r.first/45))),'反馈题平均正确率 · ≥ 80%'],
+  ['阶段一末两组',pct(mean(filtered.map(r=>r.first/45))),'反馈题平均正确率 · ≥ 60%'],
   ['阶段二末两组',pct(mean(filtered.map(r=>r.second/63))),'全对 '+filtered.filter(r=>r.second===63).length+' 份']];
  $('cards').innerHTML=cards.map(([l,n,s])=>`<div class="card"><span class="label">${l}</span><b class="number">${n}</b><small>${s}</small></div>`).join('');
  $('count').textContent=filtered.length+' / '+records.length+' 份';
