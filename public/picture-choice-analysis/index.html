@@ -10,6 +10,9 @@ a{color:#146c68}.toolbar{flex-wrap:wrap;align-items:center} .toolbar a{margin-le
 .sync-panel .note,#sync-overview:not(:empty){margin-top:10px}
 .sync-panel .note{line-height:1.6}
 #sync-manage,#import-box,#pending-box{border-top:1px solid #dfe7ec;margin-top:16px;padding-top:14px}
+#trial-status:empty{display:none}
+#trial-status{color:#146c68;font-weight:600}
+#trial-status.error{color:#993312}
 .sync-panel #import-box .note{margin-bottom:10px}
 .sync-panel input{max-width:100%;min-width:0}
 .sync-primary{background:#126e67;color:white;border-color:#126e67}
@@ -31,15 +34,16 @@ a{color:#146c68}.toolbar{flex-wrap:wrap;align-items:center} .toolbar a{margin-le
 <select id="group" aria-label="组别"><option value="">G1 + G2</option><option value="G1">G1 冲突组</option><option value="G2">G2 一致组</option></select>
 <select id="filter" aria-label="分析样本"><option value="all">全部完成</option><option value="pass">符合纳入标准</option><option value="fail">阶段二未达标</option><option value="quality">超时或失焦</option><option value="exclude">标记排除</option></select>
 <input id="search" aria-label="搜索编号" placeholder="搜索参与者或会话编号">
-<button id="refresh">立即更新</button><button id="download">下载筛选结果 CSV</button>
+<button id="refresh">立即更新</button><button id="download">下载筛选汇总 CSV</button>
 <a href="./legacy.html">实验 4 数据与离线下载 ↗</a></div>
 <div class="cards" id="cards"></div>
 <section class="panel sync-panel" aria-labelledby="sync-label">
   <div class="sync-top">
     <h2 id="sync-label">收集进度 <span id="sync-count" class="muted"></span></h2>
     <div class="sync-tools">
+      <button id="open-trials" class="sync-primary" aria-expanded="false" aria-controls="sync-manage">下载全部原始数据 CSV</button>
       <button id="open-progress" aria-expanded="false" aria-controls="sync-manage">未完成明细</button>
-      <button id="open-import" class="sync-primary" aria-expanded="false" aria-controls="sync-manage">导入 JSON</button>
+      <button id="open-import" aria-expanded="false" aria-controls="sync-manage">导入 JSON</button>
     </div>
   </div>
   <div id="sync-overview" class="sync-tools" aria-live="polite"></div>
@@ -51,6 +55,7 @@ a{color:#146c68}.toolbar{flex-wrap:wrap;align-items:center} .toolbar a{margin-le
       <button id="lock-admin">关闭并清除密钥</button>
     </div>
     <p class="note" role="status" id="auth-status">请选择本机的管理密钥 TXT 文件。密钥只在本页内存中使用，关闭后需重新选择。</p>
+    <p class="note" id="trial-status" role="status"></p>
     <div id="import-box" hidden>
       <h3>补交作答记录</h3>
       <p class="note">支持本实验导出的离线或在线 JSON，可多选。确认后上传至正式数据库。按会话去重，只补充和已有数据一致的后续记录。有冲突时保留原记录。</p>
@@ -174,6 +179,7 @@ const syncView = (() => {
   const version=2, limit=version===1?420:440;
   const target='https://pi.tail6efca3.ts.net/collect';
   let secret='', items=[], batch=[], tab='', revision=0, importing=false;
+  let exportController;
   const visibleGroups=()=>version===1?['']:groups();
   const count=(a,k)=>a.reduce((n,b)=>n+(b.states[k]||0),0);
   function overview(){
@@ -208,15 +214,76 @@ const syncView = (() => {
     }).join('');
     $('pending-empty').textContent=subset.length?'共 '+subset.length+' 份。短编号可与结果页或 JSON 文件名核对。':'暂无符合条件的记录。';
   }
+  function adminPost(action, payload, signal) {
+    return fetch(target, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer '+secret, 'Content-Type': 'application/json'},
+      body: JSON.stringify({action, version, ...payload}),
+      cache: 'no-store', credentials: 'omit', redirect: 'error', signal
+    });
+  }
   async function request(action,session){
     const timeout=new AbortController(),timer=setTimeout(()=>timeout.abort(),action==='import'?90000:25000);
     try{
-      const response=await fetch(target,{method:'POST',headers:{Authorization:'Bearer '+secret,'Content-Type':'application/json'},
-        body:JSON.stringify({action,session,version}),cache:'no-store',credentials:'omit',redirect:'error',signal:timeout.signal});
+      const response=await adminPost(action,{session},timeout.signal);
       const result=await response.json();
       if(!response.ok)throw new Error(({400:'格式或题数不符',403:'密钥无效或权限不足',409:'记录冲突，未覆盖',413:'文件过大'})[response.status]||'服务未确认，请重试');
       return result;
     }finally{clearTimeout(timer)}
+  }
+  function resetExport() {
+    exportController?.abort();
+    exportController=undefined;
+    $('open-trials').disabled=false;
+    $('trial-status').textContent='';
+  }
+  async function downloadTrials() {
+    if (!secret || exportController || tab!=='trials') return;
+    const status=$('trial-status');
+    status.classList.remove('error');
+    const controller=new AbortController();
+    exportController=controller;
+    $('open-trials').disabled=true;
+    status.textContent='正在整理逐题数据…';
+    const timeout=setTimeout(()=>controller.abort(),120000);
+    try {
+      const response=await adminPost('trials',{},controller.signal);
+      if (response.status===403) {
+        if (controller!==exportController) return;
+        lock(false);
+        $('auth-status').textContent='请重新选择有效的研究者管理密钥。';
+        return;
+      }
+      if (response.status===422) throw Error('还没有收到试次。');
+      if (!response.ok || !response.headers.get('Content-Type')?.startsWith('text/csv')) {
+        throw Error('未能取得逐题数据，请刷新分析页后重试。');
+      }
+      const sessions=Number(response.headers.get('X-Session-Count'));
+      const trials=Number(response.headers.get('X-Trial-Count'));
+      const file=await response.blob();
+      if (controller!==exportController) return;
+      if (!file.size || !sessions || !trials) throw Error('文件信息不完整，请重新下载。');
+      $('auth-status').textContent='已解锁。离开前请清除密钥。';
+      const link=document.createElement('a');
+      const name=version===2?'experiment-2':'experiment-4';
+      link.download=[name,'trials',new Date().toISOString().slice(0,10)].join('-')+'.csv';
+      link.href=URL.createObjectURL(file);
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+      status.textContent='已生成 CSV，共 '+sessions+' 份会话，'+trials.toLocaleString('zh-CN')+' 个试次。';
+    } catch (error) {
+      if (controller!==exportController) return;
+      status.classList.add('error');
+      status.textContent=error.name==='Error'?error.message:'下载中断，请检查网络后重试。';
+    } finally {
+      clearTimeout(timeout);
+      if (controller===exportController) {
+        exportController=undefined;
+        $('open-trials').disabled=false;
+      }
+    }
   }
   async function updatePrivate(){
     const current=revision;
@@ -238,16 +305,18 @@ const syncView = (() => {
   }
   function select(view){
     if(importing)return;
+    if(view!=='trials')resetExport();
     tab=view;
     $('sync-manage').hidden=!tab;
-    for(const name of ['progress','import'])$('open-'+name).setAttribute('aria-expanded',String(tab===name));
+    for(const name of ['progress','import','trials'])$('open-'+name).setAttribute('aria-expanded',String(tab===name));
     $('pending-box').hidden=!secret||tab!=='progress';
     $('import-box').hidden=!secret||tab!=='import';
-    if(view&&secret)updatePrivate();
+    if(view&&view!=='trials'&&secret)updatePrivate();
   }
   function lock(close=true){
     revision++;
     secret='';items=[];batch=[];
+    resetExport();
     for(const field of ['admin-key','json-files','pending-search'])$(field).value='';
     for(const id of ['import-list','pending-rows','import-status','pending-empty'])$(id).textContent='';
     $('confirm-import').disabled=true;
@@ -257,6 +326,11 @@ const syncView = (() => {
   }
   $('open-progress').onclick=()=>select('progress');
   $('open-import').onclick=()=>select('import');
+  $('open-trials').onclick=()=>{
+    select('trials');
+    if(secret)downloadTrials();
+    else $('admin-key').click();
+  };
   $('lock-admin').onclick=()=>lock();
   $('admin-key').onchange=async e=>{
     const file=e.target.files[0];
@@ -268,7 +342,8 @@ const syncView = (() => {
     if(!/^[a-f0-9]{64}$/.test(key)){$('auth-status').textContent='请选择正确的管理密钥 TXT 文件。';return;}
     secret=key;
     $('auth-status').textContent='正在校验…';
-    await updatePrivate();
+    if(tab==='trials')await downloadTrials();
+    else await updatePrivate();
   };
   $('reload-progress').onclick=updatePrivate;
   $('pending-filter').onchange=renderPending;
@@ -307,7 +382,7 @@ const syncView = (() => {
     if(!secret||!batch.length||importing)return;
     const current=revision;
     importing=true;
-    const controls=['json-files','confirm-import','admin-key','lock-admin','open-progress','open-import'];
+    const controls=['json-files','confirm-import','admin-key','lock-admin','open-progress','open-import','open-trials'];
     controls.forEach(id=>$(id).disabled=true);
     const counts={created:0,updated:0,duplicate:0,failed:0};
     const failed=[];
