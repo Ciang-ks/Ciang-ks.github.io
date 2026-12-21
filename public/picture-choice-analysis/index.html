@@ -41,12 +41,13 @@ a{color:#146c68}.toolbar{flex-wrap:wrap;align-items:center} .toolbar a{margin-le
   <div class="sync-top">
     <h2 id="sync-label">收集进度 <span id="sync-count" class="muted"></span></h2>
     <div class="sync-tools">
-      <button id="open-trials" class="sync-primary" aria-expanded="false" aria-controls="sync-manage">下载全部原始数据 CSV</button>
+      <button id="open-trials" class="sync-primary" aria-describedby="trial-status">下载全部逐题数据 CSV</button>
       <button id="open-progress" aria-expanded="false" aria-controls="sync-manage">未完成明细</button>
       <button id="open-import" aria-expanded="false" aria-controls="sync-manage">导入 JSON</button>
     </div>
   </div>
   <div id="sync-overview" class="sync-tools" aria-live="polite"></div>
+  <p class="note" id="trial-status" role="status"></p>
   <p class="note">服务器收齐 440 道正式题后自动计入完成样本，无需手动提交或填写问卷。提前结束和主动退出的会话单独统计。</p>
   <div id="sync-manage" hidden>
     <div class="sync-tools">
@@ -55,7 +56,6 @@ a{color:#146c68}.toolbar{flex-wrap:wrap;align-items:center} .toolbar a{margin-le
       <button id="lock-admin">关闭并清除密钥</button>
     </div>
     <p class="note" role="status" id="auth-status">请选择本机的管理密钥 TXT 文件。密钥只在本页内存中使用，关闭后需重新选择。</p>
-    <p class="note" id="trial-status" role="status"></p>
     <div id="import-box" hidden>
       <h3>补交作答记录</h3>
       <p class="note">支持本实验导出的离线或在线 JSON，可多选。确认后上传至正式数据库。按会话去重，只补充和已有数据一致的后续记录。有冲突时保留原记录。</p>
@@ -231,14 +231,8 @@ const syncView = (() => {
       return result;
     }finally{clearTimeout(timer)}
   }
-  function resetExport() {
-    exportController?.abort();
-    exportController=undefined;
-    $('open-trials').disabled=false;
-    $('trial-status').textContent='';
-  }
   async function downloadTrials() {
-    if (!secret || exportController || tab!=='trials') return;
+    if (exportController) return;
     const status=$('trial-status');
     status.classList.remove('error');
     const controller=new AbortController();
@@ -247,13 +241,9 @@ const syncView = (() => {
     status.textContent='正在整理逐题数据…';
     const timeout=setTimeout(()=>controller.abort(),120000);
     try {
-      const response=await adminPost('trials',{},controller.signal);
-      if (response.status===403) {
-        if (controller!==exportController) return;
-        lock(false);
-        $('auth-status').textContent='请重新选择有效的研究者管理密钥。';
-        return;
-      }
+      const name=version===2?'experiment-2':'experiment-4';
+      const url=new URL('/trials/'+name+'.csv',target);
+      const response=await fetch(url,{credentials:'omit',cache:'no-store',signal:controller.signal});
       if (response.status===422) throw Error('还没有收到试次。');
       if (!response.ok || !response.headers.get('Content-Type')?.startsWith('text/csv')) {
         throw Error('未能取得逐题数据，请刷新分析页后重试。');
@@ -263,9 +253,7 @@ const syncView = (() => {
       const file=await response.blob();
       if (controller!==exportController) return;
       if (!file.size || !sessions || !trials) throw Error('文件信息不完整，请重新下载。');
-      $('auth-status').textContent='已解锁。离开前请清除密钥。';
       const link=document.createElement('a');
-      const name=version===2?'experiment-2':'experiment-4';
       link.download=[name,'trials',new Date().toISOString().slice(0,10)].join('-')+'.csv';
       link.href=URL.createObjectURL(file);
       document.body.append(link);
@@ -305,18 +293,16 @@ const syncView = (() => {
   }
   function select(view){
     if(importing)return;
-    if(view!=='trials')resetExport();
     tab=view;
     $('sync-manage').hidden=!tab;
-    for(const name of ['progress','import','trials'])$('open-'+name).setAttribute('aria-expanded',String(tab===name));
+    for(const name of ['progress','import'])$('open-'+name).setAttribute('aria-expanded',String(tab===name));
     $('pending-box').hidden=!secret||tab!=='progress';
     $('import-box').hidden=!secret||tab!=='import';
-    if(view&&view!=='trials'&&secret)updatePrivate();
+    if(view&&secret)updatePrivate();
   }
   function lock(close=true){
     revision++;
     secret='';items=[];batch=[];
-    resetExport();
     for(const field of ['admin-key','json-files','pending-search'])$(field).value='';
     for(const id of ['import-list','pending-rows','import-status','pending-empty'])$(id).textContent='';
     $('confirm-import').disabled=true;
@@ -326,11 +312,7 @@ const syncView = (() => {
   }
   $('open-progress').onclick=()=>select('progress');
   $('open-import').onclick=()=>select('import');
-  $('open-trials').onclick=()=>{
-    select('trials');
-    if(secret)downloadTrials();
-    else $('admin-key').click();
-  };
+  $('open-trials').onclick=downloadTrials;
   $('lock-admin').onclick=()=>lock();
   $('admin-key').onchange=async e=>{
     const file=e.target.files[0];
@@ -342,8 +324,7 @@ const syncView = (() => {
     if(!/^[a-f0-9]{64}$/.test(key)){$('auth-status').textContent='请选择正确的管理密钥 TXT 文件。';return;}
     secret=key;
     $('auth-status').textContent='正在校验…';
-    if(tab==='trials')await downloadTrials();
-    else await updatePrivate();
+    await updatePrivate();
   };
   $('reload-progress').onclick=updatePrivate;
   $('pending-filter').onchange=renderPending;
@@ -382,7 +363,7 @@ const syncView = (() => {
     if(!secret||!batch.length||importing)return;
     const current=revision;
     importing=true;
-    const controls=['json-files','confirm-import','admin-key','lock-admin','open-progress','open-import','open-trials'];
+    const controls=['json-files','confirm-import','admin-key','lock-admin','open-progress','open-import'];
     controls.forEach(id=>$(id).disabled=true);
     const counts={created:0,updated:0,duplicate:0,failed:0};
     const failed=[];
@@ -409,7 +390,10 @@ const syncView = (() => {
     $('json-files').value='';
     refresh();
   };
-  if(typeof window!=='undefined')window.addEventListener('pagehide',()=>lock());
+  if(typeof window!=='undefined')window.addEventListener('pagehide',()=>{
+    exportController?.abort();
+    lock();
+  });
   return overview;
 })();
 
